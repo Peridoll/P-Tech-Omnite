@@ -12,6 +12,9 @@ Config = {
     -- 新規店舗の報酬初期値。既存店舗の店長設定は上書きしません。
     defaultReward = 400000,
     defaultPoints = 200,
+    -- NPC・配達情報を再取得する間隔（ミリ秒）。初回失敗や一時的な接続断から自動復帰します。
+    syncInterval = 15000,
+    syncRetryInterval = 5000,
     npcModel = 's_m_m_dockwork_01',
     gameplay = {
         -- 箱の受け取り・納品にかかる時間（ミリ秒）。演出をキャンセルすると受け渡しません。

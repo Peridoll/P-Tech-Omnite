@@ -11,6 +11,8 @@ local positioned={}
 local missing,missionEntities={},{}
 local failTargetOnce=false
 local handoverResult=true
+local failState=false
+local stateReads=0
 DeliveryGameplay={update=function() end,stop=function() end,handover=function() return handoverResult end}
 local position={x=0,y=0,z=0}
 local role={name='diner',isboss=false,onduty=true}
@@ -53,7 +55,11 @@ function DeleteEntity(id) deleted[id]=true end
 json={encode=function(p) return p and p.id or '' end}
 lib={
     callback={await=function(name,_,...)
-        if name:match(':state$') then return state end
+        if name:match(':state$') then
+            stateReads=stateReads+1
+            if failState then error('temporary state sync failure') end
+            return state
+        end
         local action,input=...
         if name:match(':manage$') and action=='save' then savedLocation=input end
         if name:match(':vault$') then
@@ -93,6 +99,14 @@ function runClientSpecs()
 }
     for _,point in pairs(points) do point.bucket=0 end
     state={ok=true,locations=points,manager=true}
+    local sync=coroutine.create(threads[2])
+    assert(coroutine.resume(sync))
+    failState=true
+    assert(coroutine.resume(sync))
+    local failedReads=stateReads
+    failState=false
+    assert(coroutine.resume(sync))
+    assert(stateReads==failedReads+1,'periodic sync retries after an initial connection failure')
     events['QBCore:Client:OnPlayerLoaded']()
     local loop=coroutine.create(threads[1])
     assert(coroutine.resume(loop))
@@ -208,6 +222,26 @@ function runClientSpecs()
     assert(deleted[permanent],'switching back to mission hides destination for non-accepting player')
     events[prefix..'locations']({})
     assert(deleted[spawned[#spawned].entity],'removed locations clean up NPC entities')
+    local originalAwait=lib.callback.await
+    lib.callback.await=function(name,...)
+        if name:match(':state$') then
+            events[prefix..'locations']({})
+            return state
+        end
+        return originalAwait(name,...)
+    end
+    events['QBCore:Client:OnPlayerLoaded']()
+    queued=#threads assert(coroutine.resume(loop))
+    assert(#threads==queued,'old sync response cannot overwrite a newer pushed state')
+    lib.callback.await=originalAwait
+    events['QBCore:Client:OnPlayerUnload']()
+    local readsBeforeLogout=stateReads
+    assert(coroutine.resume(sync))
+    assert(stateReads==readsBeforeLogout,'periodic sync pauses while logged out')
+    points.pickup2.visibility='always'
+    events[prefix..'locations'](points)
+    queued=#threads assert(coroutine.resume(loop))
+    assert(#threads==queued,'late state cannot respawn NPCs after logout')
     events.onResourceStop('ptech_omnite_delivery')
     assert(selected==nil,'resource stop closes its menus')
 end

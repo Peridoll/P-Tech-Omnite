@@ -23,8 +23,13 @@ end
 local function stash(id) return prefix..id end
 local function register(p)
     local name=stash(p.id)
+    -- ox_inventoryのinstanceはPlayer.state.instance用で、routing bucketとは別物です。
+    -- 旧登録のinstanceはRegisterStash(nil)だけでは消えないため、保存して再読込します。
+    local loaded=inv:GetInventory(name)
+    if loaded and loaded.instance~=nil then inv:RemoveInventory(name) end
     -- owner=falseで、同じ設置IDをJOBの全利用者が共有します。
-    inv:RegisterStash(name,p.name,p.slots,p.maxWeight,false,{[p.job]=p.minGrade},vec3(p.coords.x,p.coords.y,p.coords.z),p.bucket)
+    -- routing bucketの制限はopenInventory・swapItemsのauthorizedで確認します。
+    inv:RegisterStash(name,p.name,p.slots,p.maxWeight,false,{[p.job]=p.minGrade},vec3(p.coords.x,p.coords.y,p.coords.z))
     stashIds[name]=p.id
 end
 local function authorized(src,p)
@@ -137,7 +142,7 @@ lib.callback.register(prefix..'delete',function(src,id,revision)
         if next(inventory.items or {}) then return fail('中身を空にしてから削除してください。') end
         closeViewers(id)
         assert(MySQL.update.await('DELETE FROM ptech_omnite_job_stashes WHERE id=?',{id})==1,'Placement delete failed')
-        inv:RegisterStash(stash(id),p.name,p.slots,p.maxWeight,false,{},vec3(p.coords.x,p.coords.y,p.coords.z),p.bucket)
+        inv:RegisterStash(stash(id),p.name,p.slots,p.maxWeight,false,{},vec3(p.coords.x,p.coords.y,p.coords.z))
         -- 登録IDのフックは残し、削除済みIDを直接指定しても開けないようにします。
         points[id]=nil publish()
         return {ok=true}
@@ -161,7 +166,7 @@ AddEventHandler('onResourceStop',function(resource)
         pcall(function()
             closeViewers(id)
             -- フックが解除された後も、停止中のスタッシュは通常の開き方で利用させません。
-            inv:RegisterStash(stash(id),p.name,p.slots,p.maxWeight,false,{},vec3(p.coords.x,p.coords.y,p.coords.z),p.bucket)
+            inv:RegisterStash(stash(id),p.name,p.slots,p.maxWeight,false,{},vec3(p.coords.x,p.coords.y,p.coords.z))
         end)
     end
 end)

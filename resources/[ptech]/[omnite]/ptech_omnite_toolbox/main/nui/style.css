@@ -71,3 +71,20 @@ button.secondary { color: #f5f5f5; background: #3b434d; }
 button:disabled, input:disabled { opacity: .5; cursor: wait; }
 #placement-panel.viewing { opacity: .65; pointer-events: none; }
 input:focus-visible, button:focus-visible { outline: 2px solid #8be0b1; outline-offset: 4px; }
+#area-labels {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+.area-label {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: rgba(10, 18, 26, 0.8);
+    color: #fff;
+    font: 14px/1.5 "Yu Gothic UI", "Meiryo", "Noto Sans JP", sans-serif;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px #000;
+}

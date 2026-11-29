@@ -10,6 +10,17 @@ local function call(action,...)
     if not result or not result.ok then notify(result and result.message or '処理に失敗しました。') return end
     return result
 end
+local function openStash(id)
+    local result=call('open',id)
+    if not result then return end
+    local ok,opened=pcall(function() return exports.ox_inventory:openInventory('stash',result.inventory) end)
+    if not ok then
+        print('[Omnite job stash] Open failed: '..tostring(opened))
+        notify('共有スタッシュを開けませんでした。F8ログを確認してください。')
+    elseif opened==false then
+        notify('ox_inventoryが共有スタッシュを開けませんでした。JOB・距離・操作状態を確認してください。')
+    end
+end
 local function allowed(p)
     if not p or not p.enabled or stopped or loggedOut then return false end
     local data=exports.qbx_core:GetPlayerData() local job=data and data.job
@@ -35,8 +46,7 @@ local function update(list)
                 options={{name=prefix..id,label=p.name..'を開く',icon='fa-solid fa-box-archive',distance=Config.JobStashes.interactDistance,
                     canInteract=function() return allowed(points[pointId]) end,
                     onSelect=function()
-                        local result=call('open',pointId)
-                        if result then exports.ox_inventory:openInventory('stash',result.inventory) end
+                        openStash(pointId)
                     end,
                 }},
             })
@@ -83,8 +93,7 @@ menu=function()
             lib.registerContext({id='omnite_job_stash_edit',title=p.name,menu='omnite_job_stashes',options={
                 {title='JOB・容量・位置を編集',onSelect=function() edit(p,result.jobs or {}) end},
                 {title='スタッシュを開く',description='指定JOB・最低階級を満たし、設置地点の近くにいる場合に開けます。',onSelect=function()
-                    local opened=call('open',p.id)
-                    if opened then exports.ox_inventory:openInventory('stash',opened.inventory) end
+                    openStash(p.id)
                 end},
                 {title='削除',icon='trash',onSelect=function()
                     if lib.alertDialog({header='共有スタッシュを削除',content='中身を空にしたスタッシュを削除しますか？',cancel=true})=='confirm' then call('delete',p.id,p.revision) end

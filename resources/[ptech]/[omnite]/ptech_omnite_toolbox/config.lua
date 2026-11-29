@@ -55,6 +55,8 @@ Config.ATMs = {
 }
 
 Config.Circles = {
+    -- エリア可視化モードで、現地の名前・境界を描画する距離（m）。範囲は操作した管理者だけに表示します。
+    visualizationDistance = 250.0,
     interactDistance = 1.75,
     markerDistance = 30.0,
     maxTotal = 100,
@@ -191,6 +193,17 @@ Config.ChairModels = {
     ['prop_table_01_chr_a'] = { offset = vec3(0.0, 0.0, 0.45), headingOffset = 180.0 },
     ['prop_table_02_chr'] = { offset = vec3(0.0, 0.0, 0.45), headingOffset = 180.0 },
     ['prop_table_03b_chr'] = { offset = vec3(0.0, 0.0, 0.45), headingOffset = 180.0 },
+}
+
+-- 飲食素材の現金仕入れは店長（現在のJOBのisboss=true）に限定します。
+-- 商品を扱うショップの購入JOB・最低階級制限も同時に適用します。
+-- 独自の仕入れ素材を追加する場合は、アイテムIDをtrueで登録してください。
+Config.BossOnlySupplyItems = {
+    pomnite_food_supply = true,
+    pomnite_premium_supply = true,
+    pomnite_sweet_supply = true,
+    pomnite_tobacco_leaf = true,
+    pomnite_tea_leaf = true,
 }
 
 -- Use fixed seats for MLO chairs that are not exposed as individual objects.

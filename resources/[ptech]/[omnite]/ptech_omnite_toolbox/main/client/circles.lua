@@ -1,10 +1,19 @@
 local C=SeatingClient
 local prefix='ptech_omnite_toolbox:circle:'
-local points,blips,warnings={},{},{}
+local points,warnings={},{}
 local manager,accessing,loggedOut=nil,false,false
 local previewBlip, hintText
 local appearanceEditing=false
 local managementAdmin=false
+local visualization=false
+local visualizationBlips={}
+local labelsVisible=false
+local function showAreaLabels(labels)
+    if #labels>0 or labelsVisible then
+        SendNUIMessage({action='areaLabels',labels=labels})
+    end
+    labelsVisible=#labels>0
+end
 local function kindLabel(p) return p.kind=='npc_repellent' and '人除けサークル' or 'スターターサークル' end
 local function tierLabel(p) return p.tier=='high' and '高級エリア' or '低級エリア' end
 -- 自然発生NPCだけを、発生地点のXY円形判定で生成前に止めます。
@@ -34,6 +43,38 @@ local function radiusBlip(p,colour,alpha)
     SetBlipDisplay(b,4)
     return b
 end
+local function areaColour(p)
+    if not p.enabled then return 40,160,160,160 end
+    if p.kind~='npc_repellent' then return 3,80,180,255 end
+    if p.tier=='high' then return 1,255,80,80 end
+    return 5,255,220,80
+end
+local function areaLabel(p)
+    return ('%s / %s%s / %s'):format(p.name,kindLabel(p),p.kind=='npc_repellent' and ('・'..tierLabel(p)) or '',p.enabled and '有効' or '無効')
+end
+local function clearVisualization()
+    showAreaLabels({})
+    for _,handle in ipairs(visualizationBlips) do RemoveBlip(handle) end
+    visualizationBlips={}
+end
+local function refreshVisualization()
+    clearVisualization()
+    if not visualization or loggedOut then return end
+    for _,p in pairs(points) do
+        local colour=areaColour(p)
+        visualizationBlips[#visualizationBlips+1]=radiusBlip(p,colour,Config.Circles.blipAlpha)
+        local handle=AddBlipForCoord(p.center.x+0.0,p.center.y+0.0,p.center.z+0.0)
+        SetBlipSprite(handle,1)
+        SetBlipColour(handle,colour)
+        SetBlipScale(handle,0.65)
+        SetBlipDisplay(handle,4)
+        SetBlipAsShortRange(handle,false)
+        BeginTextCommandSetBlipName('STRING')
+        AddTextComponentSubstringPlayerName(areaLabel(p))
+        EndTextCommandSetBlipName(handle)
+        visualizationBlips[#visualizationBlips+1]=handle
+    end
+end
 local travellingPed
 local bucket=0
 local access
@@ -55,12 +96,7 @@ local function finish()
     accessing=false
     C.circleManaging=false
 end
-local function removeBlips()
-    for _,blip in pairs(blips) do RemoveBlip(blip) end
-    blips={}
-end
 local function update(state,newBucket)
-    removeBlips()
     removeTargets()
     local old=points
     points,bucket=state or {},newBucket or 0
@@ -92,10 +128,8 @@ local function update(state,newBucket)
                 }},
             })
         end
-        if p.kind~='npc_repellent' and p.enabled and not loggedOut then
-            blips[id]=radiusBlip(p,Config.Circles.blipColour,Config.Circles.blipAlpha)
-        end
     end
+    refreshVisualization()
 end
 local function escape(id)
     local input=lib.inputDialog('脱出パスワード',{{type='input',label='脱出パスワード',password=true,required=true,maxLength=32}})
@@ -178,7 +212,10 @@ showList=function()
     local m=manager
     local result=call('list')
     if manager~=m then return end
-    if not result or not result.admin then finish() return end
+    if not result or not result.admin then
+        if result then visualization=false clearVisualization() end
+        finish() return
+    end
     managementAdmin=result.admin==true
     m.bucket=result.bucket
     update(result.points,result.bucket)
@@ -198,6 +235,14 @@ showList=function()
         showDraft()
     end}
     end
+    options[#options+1]={title='エリア可視化モード：'..(visualization and 'ON' or 'OFF'),icon='eye',
+        description='自分だけに全エリアの名前と範囲を表示。青：スターター／黄：低級／赤：高級／灰：無効',onSelect=function()
+            if manager~=m then return end
+            visualization=not visualization
+            refreshVisualization()
+            C.notify('エリア可視化モードを'..(visualization and 'ON' or 'OFF')..'にしました。')
+            showList()
+        end}
     local entries={}
     for _,p in pairs(points) do entries[#entries+1]=p end
     table.sort(entries,function(a,b) return tonumber(a.id)<tonumber(b.id) end)
@@ -334,11 +379,28 @@ end
 CreateThread(function()
     while true do
         local wait=250
+        local areaLabels={}
         local hints=warningLines()
         if not loggedOut then
             local c=GetEntityCoords(PlayerPedId())
             for id,p in pairs(points) do
                 local d=#(c-vec3(p.center.x,p.center.y,p.center.z))
+                if visualization and d<=p.radius+Config.Circles.visualizationDistance then
+                    wait=0
+                    local _,r,g,b=areaColour(p)
+                    local z=p.center.z-0.95
+                    for segment=0,63 do
+                        local a,nextAngle=segment*math.pi/32,(segment+1)*math.pi/32
+                        DrawLine(p.center.x+math.cos(a)*p.radius,p.center.y+math.sin(a)*p.radius,z,
+                            p.center.x+math.cos(nextAngle)*p.radius,p.center.y+math.sin(nextAngle)*p.radius,z,r,g,b,220)
+                    end
+                    if d<=Config.Circles.visualizationDistance then
+                        local visible,x,y=GetScreenCoordFromWorldCoord(p.center.x,p.center.y,p.center.z+0.85)
+                        if visible then
+                            areaLabels[#areaLabels+1]={x=x,y=y,text=areaLabel(p)..(' / 半径 %.1fm'):format(p.radius)}
+                        end
+                    end
+                end
                 if p.kind~='npc_repellent' and d<Config.Circles.markerDistance then
                     wait=0
                     DrawMarker(1,p.center.x,p.center.y,p.center.z-0.95,0,0,0,0,0,0,0.8,0.8,0.15,255,100,100,160,false,false,2,false,nil,nil,false)
@@ -382,6 +444,7 @@ CreateThread(function()
                 end
             end
         end
+        showAreaLabels(areaLabels)
         hint(#hints>0 and table.concat(hints,'  \n') or nil)
         Wait(wait)
     end
@@ -389,23 +452,29 @@ end)
 local function load()
     loggedOut=false
     local result=call('list')
-    if result and not loggedOut then managementAdmin=result.admin==true update(result.points,result.bucket) end
+    if result and not loggedOut then
+        managementAdmin=result.admin==true
+        if not managementAdmin then visualization=false end
+        update(result.points,result.bucket)
+    end
 end
 CreateThread(load)
 AddEventHandler('QBCore:Client:OnPlayerLoaded',load)
 AddEventHandler('QBCore:Client:OnPlayerUnload',function()
     loggedOut=true
+    visualization=false clearVisualization()
     appearanceEditing=false
     if travellingPed then FreezeEntityPosition(travellingPed,false) travellingPed=nil DoScreenFadeIn(0) end
     lib.hideContext(false) lib.closeInputDialog()
-    finish() removeBlips() removeTargets()
+    finish() removeTargets()
     points,warnings={},{}
 end)
 AddEventHandler('onResourceStop',function(resource)
     if resource~=GetCurrentResourceName() then return end
+    visualization=false clearVisualization()
     if manager or accessing then lib.hideContext(false) lib.closeInputDialog() end
     if travellingPed then FreezeEntityPosition(travellingPed,false) travellingPed=nil C.teleporting=false end
-    finish() removeBlips() removeTargets()
+    finish() removeTargets()
     DoScreenFadeIn(0)
 end)
 

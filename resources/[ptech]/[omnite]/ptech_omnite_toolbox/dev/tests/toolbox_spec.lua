@@ -59,7 +59,7 @@ function runToolboxSpecs()
     SeatingClient.placing=false
     useResult=true admin=true
     use(data)
-    assert(#contexts.omnite_seat_tool.options==11, 'admin toolbox exposes eleven management modules')
+    assert(#contexts.omnite_seat_tool.options==10, 'admin toolbox exposes ten management modules after request removal')
     for _,option in ipairs(contexts.omnite_seat_tool.options) do assert(option.icon~='warehouse','garage management is excluded') end
     assert(contexts.omnite_seat_tool.options[3].title=='サークルエリア管理', 'circle management is visible to admins')
     local shopsOpened=0
@@ -68,7 +68,7 @@ function runToolboxSpecs()
     assert(shopsOpened==1,'shop management opens inside toolbox without another resource')
     deliveryState='started'
     use(data)
-    assert(#contexts.omnite_seat_tool.options==11,'running delivery exposes admin manager')
+    assert(#contexts.omnite_seat_tool.options==10,'running delivery exposes admin manager')
     assert(contexts.omnite_seat_tool.options[5].icon=='truck-fast','delivery menu is linked')
     local atm=contexts.omnite_seat_tool.options[6]
     local noticeCount=#notices
@@ -80,20 +80,20 @@ function runToolboxSpecs()
     SeatingClient.openATMs=function() error('test ATM failure') end
     noticeCount=#notices atm.onSelect()
     assert(#notices==noticeCount+1,'manager failure is reported to the player')
-    noticeCount=#notices contexts.omnite_seat_tool.options[8].onSelect()
+    noticeCount=#notices contexts.omnite_seat_tool.options[7].onSelect()
     assert(#notices==noticeCount+1,'missing map blip script is reported')
     local mapOpened=0 SeatingClient.openMapBlips=function() mapOpened=mapOpened+1 end
-    contexts.omnite_seat_tool.options[8].onSelect() assert(mapOpened==1,'toolbox opens map blip manager')
-    noticeCount=#notices contexts.omnite_seat_tool.options[9].onSelect()
+    contexts.omnite_seat_tool.options[7].onSelect() assert(mapOpened==1,'toolbox opens map blip manager')
+    noticeCount=#notices contexts.omnite_seat_tool.options[8].onSelect()
     assert(#notices==noticeCount+1,'missing vehicle clone script is reported')
     local clones=0 SeatingClient.cloneVehicle=function() clones=clones+1 end
-    contexts.omnite_seat_tool.options[9].onSelect() assert(clones==1,'toolbox invokes vehicle clone')
-    noticeCount=#notices contexts.omnite_seat_tool.options[10].onSelect()
+    contexts.omnite_seat_tool.options[8].onSelect() assert(clones==1,'toolbox invokes vehicle clone')
+    noticeCount=#notices contexts.omnite_seat_tool.options[9].onSelect()
     assert(#notices==noticeCount+1,'missing treasure script is reported')
     local openedTreasures=0 SeatingClient.openTreasures=function() openedTreasures=openedTreasures+1 end
-    contexts.omnite_seat_tool.options[10].onSelect() assert(openedTreasures==1,'toolbox opens treasure manager')
-    noticeCount=#notices contexts.omnite_seat_tool.options[11].onSelect()
+    contexts.omnite_seat_tool.options[9].onSelect() assert(openedTreasures==1,'toolbox opens treasure manager')
+    noticeCount=#notices contexts.omnite_seat_tool.options[10].onSelect()
     assert(#notices==noticeCount+1,'missing job stash script is reported')
     local openedStashes=0 SeatingClient.openJobStashes=function() openedStashes=openedStashes+1 end
-    contexts.omnite_seat_tool.options[11].onSelect() assert(openedStashes==1,'toolbox opens shared stash manager')
+    contexts.omnite_seat_tool.options[10].onSelect() assert(openedStashes==1,'toolbox opens shared stash manager')
 end

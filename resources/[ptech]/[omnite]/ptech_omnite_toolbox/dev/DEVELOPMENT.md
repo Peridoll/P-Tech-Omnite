@@ -1,3 +1,54 @@
+## 2026-11-29 ショップNPCのモデル別接地
+
+`main/client/shops.lua`で、保存地点直下の床をワールド・オブジェクトのraycastで検出し、モデルのbounding box下端（GetModelDimensionsのminimum.z）が床に合う高さへ補正します。人間用の保存原点を動物モデルにそのまま適用して浮く状態を防ぎます。旧座標形式は従来どおり原点へ戻してから判定し、DB座標は変更しません。補正高さはNPCごとに保持し、位置ずれ監視で人間用の高さへ戻されないようにしました。
+
+床判定は原点の0.2m上から2m下まで、法線zが0.7以上の面に限定します。判定不能時は元の高さを維持し、2秒後から再試行します。削除・更新・ログアウト後の遅延判定を無視します。ショップNPCが対象です。
+
+`node dev/shops.cjs`通過：Lua構文・既存ショップ試験に加え、人型の旧／新座標の維持、小型動物の接地、位置ずれ後の補正維持、床読込後の再試行、離れた下階を採用しないことをモック確認。FiveM実機は未検証。反映後に`restart ptech_omnite_toolbox`で既存ショップにも適用します。
+
+## 2026-11-29 店長の商品設定
+
+`main/server/shops.lua`で、ショップに在庫管理JOBとして登録されている現在JOBの店長（isboss=true）にも、商品の販売可否・価格の一覧取得と保存を許可しました。店長は工具箱不要で、ショップから3m以内・同じrouting bucketに限ります。管理者は従来の権限で操作します。一般店員・未登録JOBの店長は許可せず、保存時も資格を再確認します。ショップ設置・購入JOB設定・金庫権限などの設定権限は変更していません。
+
+`main/client/shops.lua`のNPC／無人ショップのターゲットへ「商品の販売可否・価格を設定」を追加。既存の商品設定画面を使って販売可チェックと現金販売額を編集します。商品は従来どおり登録時には販売不可です。
+
+`node dev/shops.cjs`通過：Lua構文、店長による販売停止・再開・価格変更・保存、一般店員／他JOB／遠距離／店長資格喪失時の拒否、古い更新番号の拒否、ターゲット表示と既存ショップ・NPC同期試験を確認。FiveM実機・実DB未検証。Toolboxを反映し`restart ptech_omnite_toolbox`してください。
+
+## 2026-11-28 ジョブ共有スタッシュの接続修正
+
+提供済みox_inventoryのopenInventoryは`right.instance`と`Player(source).state.instance`を比較します。ToolboxがRegisterStashのinstance引数へrouting bucketを渡していたため、通常街のbucket=0でもstate.instanceが未設定なら拒否される不一致を確認しました。`main/server/job_stashes.lua`でinstance引数を撤去し、JOB・階級・距離・routing bucketは既存のopenInventory／swapItemsフックで検証します。
+
+古いロード済みスタッシュにはRegisterStashへのnil指定だけではinstanceが残るため、検出時にox_inventoryのRemoveInventory（変更内容を保存してキャッシュを解除するAPI）を使い、同じIDで再登録・再読込します。DBのスタッシュデータは削除しません。`main/client/job_stashes.lua`は開く処理を共通化し、oxの拒否・export例外を通知・F8ログで案内します。
+
+`node dev/tests/job_stashes.cjs`通過：Lua構文、同一JOBの共有、別JOB・低階級・遠距離・別bucketの拒否、旧instance解除時の中身保持、再起動復元、開けない場合の通知を確認。実DB・FiveM実機未検証。Toolbox全ファイルを反映して`restart ptech_omnite_toolbox`で再登録してください。
+
+## 2026-11-28 可視化エリア名の日本語表示修正
+
+現地エリア名に共通のGTAデバッグ描画（フォント4）を使っていたため、日本語の表示に対応できていませんでした。`main/client/circles.lua`でワールド座標を画面座標へ変換し、既存NUIへラベルを一括送信する方式へ変更しました。`main/nui/index.html`・`app.js`・`style.css`に非操作のラベル層を追加し、游ゴシックUI・メイリオ等の日本語フォントで表示します。名前はtextContentで挿入し、可視化OFF・ログアウト・停止時に消去します。入力フォーカスは取得しません。
+
+`dev/tests/run.cjs`・`dev/tests/nui_spec.cjs`とJavaScript構文確認が通過。日本語文字列の保持・配置・文字列のHTML解釈防止・OFF時の消去を確認しました。FiveM実機の表示は未検証です。LuaだけでなくNUIのHTML・JS・CSSも反映し、リソースを再起動してください。
+
+## 2026-11-28 作業者専用のエリア可視化
+
+`main/client/circles.lua`へ「エリア可視化モード」を追加。管理者がサークル管理一覧から切り替え、本人のクライアントだけで名前付きの地図アイコン・円形範囲、現地の境界線・名前を描画します。モードはDBや他クライアントへ配信しません。スターター・人除けの低級／高級・無効エリアを色分けし、通常のスターター範囲の常時表示は廃止しました。利用用の中心マーカーとターゲット、エリア自体の効果は維持します。メニュー終了後も表示を継続し、OFF・ログアウト・停止で清掃、インスタンス移動や保存配信で表示を更新します。現地の描画距離は`config.lua`の`Config.Circles.visualizationDistance`（初期250m）で設定します。境界線は中心の高さを基準とした水平円で、地形への追従は行いません。
+
+`dev/tests/circle_client_spec.lua`で一般利用者の非表示・管理者のみ切替・地図の名前と色・現地描画・メニュー終了後の継続・設定更新・インスタンス切替・OFF・ログアウト後の解除を確認。`node dev/tests/run.cjs`のLua構文・既存モック試験も通過。FiveM実機・複数人表示は実機未検証です。
+
+## 2026-11-28 残課題の修正・試験復旧
+
+- `config.lua`・`main/server/shops.lua`：飲食素材5種類の現金購入を店長（現在JOBの`isboss=true`）に限定。対象は`Config.BossOnlySupplyItems`で指定し、通常の購入JOB・階級・距離制限と併用します。店員のDeliveryポイント交換は維持します。
+- `dev/tests/shop_server_spec.lua`：一般利用者の購入拒否、拒否時の在庫保持、店長の購入許可、店長資格を失った後の購入拒否を確認。
+- `package.json`：標準の`test`へ`node dev/shops.cjs`を追加。
+- `dev/tests/toolbox_spec.lua`：依頼ボード削除後の管理項目数・後続メニュー位置を修正。
+
+試験：`dev/tests/run.cjs`・`placements.cjs`・`vehicle_clone.cjs`・`treasure.cjs`・`job_stashes.cjs`・`nui_spec.cjs`と`dev/shops.cjs`がすべて通過。`dev/shops.cjs`へ提供済みox_inventoryのパスを渡した価格固定の試験も通過しました。Lua構文・Fengariモック・jsdomによるUI試験であり、実DB・FiveM実機未検証です。故障を模擬する試験のエラーログは意図したものです。
+
+## 2026-11-28 リクエスト・ガレージ機能の廃止
+
+ユーザーの決定により、Omniteのリクエスト・ガレージシステムを廃止します。対象リソース本体は作業開始時点でフォルダに存在せず、今回、工具箱の依頼ボード管理メニューと関連テスト・依存参照・導入説明を削除しました。ATM・マップブリップの試験は残しています。車両複製は独立した既存機能として維持します。
+
+検証：変更したJavaScriptの構文確認と廃止リソースへの参照残存確認を実施。当初不足していた試験ライブラリはローカルキャッシュから展開し、削除後のLua構文・モック試験も今回通過しました。FiveM実機未検証。既存DB内のデータ削除やサーバー側設定の変更は実施していません。
+
 # Development notes
 
 ## 2026-11-28 人除けの低級・高級エリア
@@ -117,31 +168,24 @@ NPC削除時はスタッシュが空で未完了記録がないことを要求�
 | 椅子・ベッド、CSV入出力、テレポーター、サークル、初期キャラ設定・顔コード | 既存実装を維持。既存モック試験通過 |
 | 一般ショップ、店舗別配達 | 既存実装を維持。ショップ・配達・会計・演出の既存モック試験通過 |
 | ATM | prop配置・編集・削除・DB復元・Config出力を追加 |
-| 依頼ボード | 一般／ジョブのゲーム内設置・移動・権限変更・個人指定・DB復元・Config出力を追加 |
-| 受注型依頼 | 新規は1件1人。旧複数人受注は履歴を保持し追加受注停止。同一依頼の変更を直列化 |
-| ガレージ | 工具箱への組み込み対象外。既存リソースは変更しない |
 
 ### 変更箇所・依存
 
-Toolboxの`main/client/atms.lua`・`main/server/atms.lua`、Config・manifest・工具箱メニューを更新しました。Requestsは`main/client/boards.lua`・`main/server/boards.lua`を追加し、既存の依頼処理・共有処理・Config・manifestを更新しています。
+Toolboxの`main/client/atms.lua`・`main/server/atms.lua`、Config・manifest・工具箱メニューを更新しました。
 
-必須依存は従来と同じqbx_core・ox_lib・ox_target・ox_inventory・oxmysql・OneSyncです。DBユーザーにはCREATE権限が必要です。新規テーブルは`ptech_omnite_atms`・`ptech_omnite_request_boards`で、自動作成します。配置の削除記録も保持し、Config由来の配置が再起動で復活することを防ぎます。DBに同じIDがある場合はDBを優先します。Config出力は現在のインスタンスが対象です。
+必須依存は従来と同じqbx_core・ox_lib・ox_target・ox_inventory・oxmysql・OneSyncです。DBユーザーにはCREATE権限が必要です。新規テーブルは`ptech_omnite_atms`で、自動作成します。配置の削除記録も保持し、Config由来の配置が再起動で復活することを防ぎます。DBに同じIDがある場合はDBを優先します。Config出力は現在のインスタンスが対象です。
 
 ### 試験結果
 
 ATM管理が開かない報告に対し、入口でクライアント処理が未読込の際に無反応だった箇所を修正しました。未読込・コールバック接続失敗・画面処理例外を通知とF8の`[Omnite ATM]`ログへ表示し、DB初期化失敗時はサーバーログへ例外内容も残します。実機での発生原因はログ待ちで未確定です。入口の正常呼び出し・未読込・例外と、コールバック失敗のモック試験を追加しています。
 
 - `node dev/tests/run.cjs`：椅子・ベッド・CSV・テレポーター・サークル・工具箱操作のモック試験通過。
-- `node dev/tests/placements.cjs`：ATM／ボードの管理者・工具箱・値検証・インスタンス分離・古い編集・DB失敗・再起動復元・削除、単独受注、クライアントのprop／ターゲット同期・停止時清掃を確認。
+- `node dev/tests/placements.cjs`：ATMの管理者・工具箱・値検証・インスタンス分離・古い編集・DB失敗・再起動復元・削除、クライアントのprop／ターゲット同期・停止時清掃を確認。
 - `node dev/shops.cjs <ox_inventoryのパス>`：既存ショップのサーバー・クライアント・価格固定の試験通過。
 - Deliveryの`dev/run.cjs`・`dev/gameplay.cjs`：既存試験通過。
 - 既存NUIの`dev/tests/nui_spec.cjs`：ローカルのjsdomパッケージが不完全なため起動不可。今回NUIのHTML・JavaScriptは変更していません。
 
 Luaはluaparseの5.3構文解析とFengariのモック実行で確認しています。実MySQL接続とFiveMは実機未検証です。ATMと銀行の連携、実際の位置・向き、複数人での受注・納品、インスタンス切替・サーバー再起動は実機確認が必要です。
-
-### 未確定・対象外
-
-受注型の自動報酬・追加の完了確認・辞退・期限・スマホ連携は確定仕様として確認できていないため、新たな仕様を追加していません。既存の完了操作を維持しています。ガレージ管理は工具箱へ組み込みません。
 
 以下は初期バージョンの記録です。
 

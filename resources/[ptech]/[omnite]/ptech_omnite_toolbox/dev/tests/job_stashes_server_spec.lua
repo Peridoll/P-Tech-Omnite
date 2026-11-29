@@ -1,6 +1,7 @@
 local callbacks,events,hooks={},{},{}
 local init,dbFailure=false,false
 local rows,registered,inventories={},{},{}
+local persisted,unloaded={},{}
 local sequence=0
 local tool=true
 local jobs={ambulance={label='EMS'},police={label='Police'}}
@@ -30,11 +31,16 @@ local inv={
     GetItemCount=function() return tool and 1 or 0 end,
     RegisterStash=function(_,id,label,slots,maxWeight,owner,groups,coords,instance)
         assert(owner==false and type(groups)=='table','stash is shared and always has an explicit access rule')
+        assert(instance==nil,'routing bucket must not become an ox_inventory statebag instance restriction')
         registered[id]={label=label,slots=slots,maxWeight=maxWeight,owner=owner,groups=copy(groups),coords=copy(coords),instance=instance}
-        inventories[id]=inventories[id] or {items={},weight=0,openedBy={}}
+        inventories[id]=inventories[id] or persisted[id] or {items={},weight=0,openedBy={}}
         inventories[id].slots=slots inventories[id].maxWeight=maxWeight
     end,
     GetInventory=function(_,id) return inventories[id] end,
+    RemoveInventory=function(_,id)
+        persisted[id]=copy(inventories[id]) persisted[id].instance=nil
+        inventories[id]=nil unloaded[id]=true
+    end,
     registerHook=function(_,name,fn) hooks[name]=fn end,
 }
 exports={ox_inventory=inv,qbx_core={GetJobs=function() return jobs end,GetPlayer=function(_,src) return {PlayerData={job=roles[src]}} end}}
@@ -64,7 +70,7 @@ function runJobStashSpecs()
     dbFailure=true assert(not call('save',1,input).ok) dbFailure=false
     local created=call('save',1,input) assert(created.ok) id=created.id
     local stash=prefix..id local definition=registered[stash]
-    assert(definition.groups.ambulance==2 and definition.owner==false and definition.instance==0 and definition.coords.z==10)
+    assert(definition.groups.ambulance==2 and definition.owner==false and definition.instance==nil and definition.coords.z==10)
     assert(not call('open',2,id).ok,'below grade cannot open') roles[2].grade.level=2
     roles[2].onduty=false
     local a,b=call('open',2,id),call('open',3,id)
@@ -85,9 +91,11 @@ function runJobStashSpecs()
     assert(not call('save',1,update).ok,'sparse occupied slots prevent unsafe shrinking')
     update.slots=100 update.maxWeight=200 assert(not call('save',1,update).ok,'weight prevents unsafe shrinking')
     update.maxWeight=600000 update.name='Renamed' update.coords={x=999,y=999,z=999}
+    inventories[stash].instance=0
     assert(call('save',1,update).ok)
     local preserved=call('list',1).points[id]
     assert(preserved.coords.x==1 and inventories[stash].items[80].count==2 and registered[stash].label=='Renamed','renaming and capacity edits preserve identity, position and contents')
+    assert(unloaded[stash] and inventories[stash].instance==nil,'legacy instance restriction is removed through save and reload')
     assert(closed[#closed]==2,'viewers are closed before changing stash layout')
     assert(not call('save',1,update).ok,'stale edits cannot overwrite')
     update.revision=preserved.revision update.job='police' update.relocate=true positions[1].x=3

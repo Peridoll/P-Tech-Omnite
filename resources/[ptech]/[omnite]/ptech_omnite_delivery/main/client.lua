@@ -1,6 +1,8 @@
 local prefix = 'ptech_omnite_delivery:'
 local locations, npcs, current = {}, {}, nil
 local blip, busy, managing, stopped
+local loggedOut=false
+local stateVersion=0
 local spawnErrors={}
 local kindNames = {pickup='配達先NPC',shop='店舗NPC'}
 local removeNpc
@@ -16,6 +18,7 @@ local function call(action, ...)
     return result
 end
 local function route(m)
+    stateVersion=stateVersion+1
     current = m
     for id,npc in pairs(npcs) do
         if not shouldShowNpc(id,npc.point) then removeNpc(id) end
@@ -173,6 +176,7 @@ local function spawnNpc(id,point)
     end)
 end
 local function setLocations(list)
+    stateVersion=stateVersion+1
     for id,npc in pairs(npcs) do
         if not list[id] or json.encode(npc.point)~=json.encode(list[id]) then removeNpc(id) end
     end
@@ -181,6 +185,7 @@ local function setLocations(list)
     locations = list
 end
 RegisterNetEvent(prefix..'locations',function(list)
+    if stopped or loggedOut then return end
     setLocations(list or {})
     DeliveryGameplay.update(current,locations)
 end)
@@ -206,14 +211,30 @@ CreateThread(function()
         Wait(1000)
     end
 end)
-local function refresh()
-    local result = call('state')
-    if result then setLocations(result.locations) route(result.mission) end
+local function refresh(silent)
+    if stopped or loggedOut then return false end
+    local version=stateVersion
+    local ok,result=pcall(lib.callback.await,prefix..'state',false)
+    if not ok or not result or not result.ok then
+        if silent~=true then notify(type(result)=='table' and result.message or '配達情報を取得できません。','error') end
+        return false
+    end
+    if stopped or loggedOut or version~=stateVersion then return false end
+    setLocations(result.locations or {}) route(result.mission)
+    return true
 end
-CreateThread(function() Wait(1500) refresh() end)
-RegisterNetEvent('QBCore:Client:OnPlayerLoaded',refresh)
+CreateThread(function()
+    Wait(1500)
+    while not stopped do
+        local ok=refresh(true)
+        Wait(ok and Config.syncInterval or Config.syncRetryInterval)
+    end
+end)
+RegisterNetEvent('QBCore:Client:OnPlayerLoaded',function() loggedOut=false refresh() end)
 RegisterNetEvent('QBCore:Client:OnJobUpdate',function() refresh() end)
-RegisterNetEvent('QBCore:Client:OnPlayerUnload',function() route(nil) end)
+RegisterNetEvent('QBCore:Client:OnPlayerUnload',function()
+    loggedOut=true setLocations({}) route(nil)
+end)
 
 local managerMenu, productMenu
 local function editProduct(product,revision,items)

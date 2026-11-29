@@ -29,6 +29,7 @@ local stopped,loggedOut=false,false
 local stateVersion=0
 local spawnErrors={}
 local loading,approached={},{}
+local anchors={}
 local refreshRequested=false
 local streaming={}
 for key,value in pairs({spawnDistance=80.0,despawnDistance=100.0,refreshInterval=15000,refreshCooldown=3000,retryInterval=5000,modelTimeout=5000}) do
@@ -175,10 +176,18 @@ local function targetOptions(p)
             onSelect=function() inventory(p.id,'stock') end},
         {name=prefix..p.id..':sales',label='金庫を開く',icon='fa-solid fa-money-bill',distance=2.5,
             canInteract=vaultAccess,onSelect=function() inventory(p.id,'sales') end},
+        {name=prefix..p.id..':products',label='商品の販売可否・価格を設定',icon='fa-solid fa-tags',distance=2.5,
+            canInteract=function()
+                local data=exports.qbx_core:GetPlayerData()
+                local job=data and data.job
+                return isManager or (job and job.isboss==true and hasJob(p,job.name)) or false
+            end,
+            onSelect=function() products(p) end},
     }
 end
 local function clear(id)
     loading[id]=nil
+    anchors[id]=nil
     local ped=entities[id]
     entities[id]=nil
     if ped then
@@ -243,9 +252,32 @@ managerMenu=function()
     lib.registerContext({id='omnite_shops_manager',title='ショップ管理',options=options}) lib.showContext('omnite_shops_manager')
 end
 SeatingClient.openShops=managerMenu
-local function anchor(ped,p)
+local function originZ(p)
     -- 旧保存値はプレイヤー原点から1m引いた座標。DBを書き換えず表示時だけ戻します。
-    local z=p.coords.z+(p.coordinateMode=='origin' and 0.0 or 1.0)
+    return p.coords.z+(p.coordinateMode=='origin' and 0.0 or 1.0)
+end
+local function floorHeight(p,model,active)
+    local z=originZ(p)
+    local minimum=GetModelDimensions(model)
+    RequestCollisionAtCoord(p.coords.x,p.coords.y,z)
+    -- 保存地点のすぐ下だけを調べ、屋根や下の階へ吸着しないようにします。
+    local probe=StartShapeTestRay(p.coords.x,p.coords.y,z+0.2,p.coords.x,p.coords.y,z-2.0,17,PlayerPedId(),7)
+    local deadline=GetGameTimer()+500
+    repeat
+        if not active() then return end
+        local status,hit,point,normal=GetShapeTestResult(probe)
+        if status==2 then
+            if (hit==true or hit==1) and normal and normal.z>=0.7 and point.z<=z+0.2 and point.z>=z-2.0 then
+                return point.z-minimum.z,true
+            end
+            break
+        elseif status==0 then break end
+        Wait(0)
+    until GetGameTimer()>=deadline
+    return z,false
+end
+local function anchor(ped,p,z)
+    z=z or originZ(p)
     SetEntityCoordsNoOffset(ped,p.coords.x,p.coords.y,z,false,false,false)
     SetEntityHeading(ped,p.heading)
     FreezeEntityPosition(ped,true)
@@ -257,12 +289,19 @@ local function spawn(id,p,c,options)
         local model
         local ok,err=pcall(function()
             model=lib.requestModel(p.model,streaming.modelTimeout)
-            if stopped or loggedOut or loading[id]~=token or shops[id]~=p or #(GetEntityCoords(PlayerPedId())-c)>=streaming.spawnDistance then return end
-            local entity=CreatePed(4,model,c.x,c.y,c.z,p.heading,false,true)
+            local function active()
+                return not stopped and not loggedOut and loading[id]==token and shops[id]==p
+                    and #(GetEntityCoords(PlayerPedId())-c)<streaming.spawnDistance
+            end
+            if not active() then return end
+            local z,grounded=floorHeight(p,model,active)
+            if not active() then return end
+            local entity=CreatePed(4,model,c.x,c.y,z,p.heading,false,true)
             if entity==0 or not DoesEntityExist(entity) then error('CreatePed returned no entity') end
             entities[id]=entity
+            anchors[id]={z=z,model=model,grounded=grounded,retryAt=GetGameTimer()+2000}
             SetEntityAsMissionEntity(entity,true,true)
-            anchor(entity,p)
+            anchor(entity,p,z)
             SetEntityInvincible(entity,true)
             SetEntityCanBeDamaged(entity,false)
             SetPedCanRagdoll(entity,false)
@@ -292,10 +331,23 @@ local function maintain(id,p)
     local c=vec3(p.coords.x,p.coords.y,p.coords.z)
     local current=entities[id]
     if current then
-        local expected=vec3(c.x,c.y,c.z+(p.coordinateMode=='origin' and 0.0 or 1.0))
+        local placement=anchors[id]
+        if placement and not placement.grounded and not placement.probing and GetGameTimer()>=placement.retryAt then
+            placement.probing=true
+            CreateThread(function()
+                local function active() return not stopped and not loggedOut and shops[id]==p and entities[id]==current and anchors[id]==placement end
+                local ok,z,grounded=pcall(floorHeight,p,placement.model,active)
+                placement.probing=false placement.retryAt=GetGameTimer()+2000
+                if active() and ok and z then
+                    placement.z,placement.grounded=z,grounded
+                    anchor(current,p,z)
+                end
+            end)
+        end
+        local expected=vec3(c.x,c.y,placement and placement.z or originZ(p))
         local heading=GetEntityHeading(current)
         local difference=math.abs((heading-p.heading+180)%360-180)
-        if #(GetEntityCoords(current)-expected)>0.02 or difference>0.5 then anchor(current,p) end
+        if #(GetEntityCoords(current)-expected)>0.02 or difference>0.5 then anchor(current,p,expected.z) end
         if not IsEntityVisible(current) then SetEntityVisible(current,true,false) end
     end
     local distance=#(here-c)

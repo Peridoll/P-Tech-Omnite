@@ -64,6 +64,28 @@ function runShopSpecs()
     local open=invoke(4,'open','shop1') assert(open.ok and #registered[open.shop].inventory==0,'disabled item is not offered')
     local item=details.products[1]
     assert(invoke(1,'product','shop1',{slot=7,key=item.key,price=25,enabled=true,revision=details.revision}).ok)
+    assert(not invoke(2,'products','shop1').ok,'ordinary stock employee cannot configure products')
+    roles[4].isboss=true
+    assert(not invoke(4,'products','shop1').ok,'unregistered job boss cannot configure this shop')
+    roles[4].isboss=false
+    local bossDetails=invoke(3,'products','shop1')
+    assert(bossDetails.ok,'registered stock boss can list product settings without admin access')
+    local bossInput={slot=7,key=item.key,price=40,enabled=false,revision=bossDetails.revision}
+    assert(not invoke(2,'product','shop1',bossInput).ok,'ordinary employee cannot call product updates directly')
+    positions[3].x=100
+    assert(not invoke(3,'products','shop1').ok and not invoke(3,'product','shop1',bossInput).ok,'boss must stay near the shop')
+    positions[3].x=0
+    assert(invoke(3,'product','shop1',bossInput).ok,'boss can change both sale status and price')
+    assert(not invoke(3,'product','shop1',bossInput).ok,'boss stale edits are rejected')
+    local disabledOffer=invoke(4,'open','shop1')
+    assert(#registered[disabledOffer.shop].inventory==0,'boss disabling removes product from customer offer')
+    bossDetails=invoke(3,'products','shop1')
+    assert(bossDetails.products[1].price==40 and not bossDetails.products[1].enabled,'boss settings persist')
+    bossInput.revision=bossDetails.revision bossInput.price=25 bossInput.enabled=true
+    roles[3].isboss=false
+    assert(not invoke(3,'product','shop1',bossInput).ok,'lost boss role blocks an already open dialog')
+    roles[3].isboss=true
+    assert(invoke(3,'product','shop1',bossInput).ok,'boss can re-enable and reprice product')
     open=invoke(4,'open','shop1')
     assert(registered[open.shop].randomprices==false,'toolbox shops disable price randomisation')
     assert(registered[open.shop].inventory[1].metadata.quality==5,'metadata is retained in offer')
@@ -76,6 +98,16 @@ function runShopSpecs()
     assert(hooks.swapItems({source=3,fromInventory=3,toInventory=sales,fromSlot={name='water'}})==false,'sales inventory accepts only money')
     local purchase={source=4,shopType=open.shop,fromSlot={slot=1,metadata={label='Custom water',quality=5}},itemName='water',currency='money',count=1,price=25,totalPrice=25}
     purchase.itemName='bread' assert(hooks.buyItem(purchase)==false,'stale or mismatched item cannot consume another product') purchase.itemName='water'
+    Config.BossOnlySupplyItems.water=true
+    assert(hooks.buyItem(purchase)==false,'ordinary customers cannot buy boss-only supplies')
+    assert(inventories[stock][7].count==3,'rejected supply purchase does not consume stock')
+    purchase.source=3
+    assert(hooks.buyItem(purchase)~=false,'boss can buy supplies when shop permissions allow')
+    events['post:buyItem'](false,purchase)
+    assert(inventories[stock][7].count==3,'rejected downstream boss purchase restores stock')
+    roles[3].isboss=false
+    assert(hooks.buyItem(purchase)==false,'boss downgrade is checked on each purchase')
+    roles[3].isboss=true purchase.source=4 Config.BossOnlySupplyItems.water=nil
     assert(hooks.buyItem(purchase)~=false,'valid cash purchase reserves stock')
     assert(inventories[stock][7].count==2)
     -- Cross-resource calls copy payload tables; hook mutations do not reach ox's post event.

@@ -309,15 +309,18 @@ lib.callback.register(prefix..'work', function(src, action, id)
             return {ok=true, mission=m}
         end
         if action ~= 'deliver' or id ~= m.shop or not shop or not near(src, shop) or not m.picked then return fail('箱を受け取り、店舗へ納品してください。') end
-        local removed = exports.ox_inventory:RemoveItem(src, Config.boxItem, 1, {delivery=m.token}, nil, false, false)
-        if not removed then return fail('この配達で受け取った箱が必要です。') end
+        -- DB更新が失敗しても箱を失わないよう、先に支払状態を確保します。
         if not F.beginPay(m) then
-            exports.ox_inventory:AddItem(src,Config.boxItem,1,{delivery=m.token})
             return fail('配達状態が変わっています。管理者に確認してください。')
         end
-        if m.reward>0 and not exports.ox_inventory:AddItem(src,'money',m.reward) then
+        local removed = exports.ox_inventory:RemoveItem(src, Config.boxItem, 1, {delivery=m.token}, nil, false, false)
+        if not removed then
             F.payFailed(m)
+            return fail('この配達で受け取った箱が必要です。')
+        end
+        if m.reward>0 and not exports.ox_inventory:AddItem(src,'money',m.reward) then
             exports.ox_inventory:AddItem(src,Config.boxItem,1,{delivery=m.token})
+            F.payFailed(m)
             return fail('報酬を持つための空きを作ってください。')
         end
         m.paid=true

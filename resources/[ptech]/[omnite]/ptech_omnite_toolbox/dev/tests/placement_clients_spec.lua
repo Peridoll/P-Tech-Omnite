@@ -4,7 +4,7 @@ local nextEntity=0
 local position=vec3(1,2,3)
 local created,deleted=0,0
 local data={id='test',name='ATM',model='prop_atm_01',coords={x=1,y=2,z=2},heading=90,bucket=0,revision=1,
-    label='Board',type='general',size={x=1,y=1,z=1},permissions={},sprite=61,colour=2,scale=0.8,shortRange=false,enabled=true}
+    sprite=61,colour=2,scale=0.8,shortRange=false,enabled=true}
 local copied
 SeatingClient={notify=function() end,copy=function(text) copied=text end}
 local mapBlips={}
@@ -21,7 +21,7 @@ function SetBlipDisplay(id,value) mapBlips[id].display=value end
 function BeginTextCommandSetBlipName() end
 function AddTextComponentSubstringPlayerName(value) copied=value end
 function EndTextCommandSetBlipName(id) mapBlips[id].name=copied end
-lib={notify=function() end,callback={await=function() return {ok=true,points={test=data},boards={data}} end},
+lib={notify=function() end,callback={await=function() return {ok=true,points={test=data}} end},
     registerContext=function(c) contexts[c.id]=c end,showContext=function() end,setClipboard=function() end}
 exports=setmetatable({ox_target={
     addBoxZone=function(_,z) nextEntity=nextEntity+1 zones[nextEntity]=z return nextEntity end,
@@ -47,7 +47,6 @@ function SetEntityHeading() end
 function FreezeEntityPosition() end
 function SetEntityAsMissionEntity() end
 function Wait() coroutine.yield() end
-function showBoard() end
 function runATMClientSpecs()
     local thread=coroutine.create(threads[1])
     assert(coroutine.resume(thread)) assert(created==1)
@@ -62,14 +61,6 @@ function runATMClientSpecs()
     lib.callback.await=function() error('test missing ATM server callback') end
     assert(pcall(SeatingClient.openATMs),'callback failures do not escape the manager')
     lib.callback.await=original
-end
-function runBoardClientSpecs()
-    threads[1]() local initial=next(zones) assert(initial)
-    events['ptech_omnite_requests:boards:state']({data}) assert(not zones[initial],'updated state replaces old target')
-    events['ptech_omnite_requests:boards:state']({}) assert(next(zones)==nil,'empty bucket has no targets')
-    events['ptech_omnite_requests:boards:state']({data}) assert(next(zones))
-    exported.openManager() assert(#contexts.omnite_request_boards.options==3,'manager exposes create, export and existing board')
-    handlers.onResourceStop('test') assert(next(zones)==nil,'resource stop cleans target zones')
 end
 function runMapBlipClientSpecs()
     threads[1]() local old,p=next(mapBlips)

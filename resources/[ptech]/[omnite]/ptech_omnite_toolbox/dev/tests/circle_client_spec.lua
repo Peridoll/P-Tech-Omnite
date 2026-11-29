@@ -48,8 +48,23 @@ function DisableControlAction() end
 function IsDisabledControlJustPressed(_,key) return pressed==key end
 local markerCalls=0
 function DrawMarker() markerCalls=markerCalls+1 end
-function DrawLine() end
+local drawnLines,drawnLabels=0,{}
+local lastAreaLabels={}
+function GetScreenCoordFromWorldCoord() return true,0.5,0.5 end
+function SendNUIMessage(message)
+    assert(message.action=='areaLabels')
+    lastAreaLabels=message.labels
+    for _,label in ipairs(message.labels) do drawnLabels[#drawnLabels+1]=label.text end
+end
+function DrawLine() drawnLines=drawnLines+1 end
 function AddBlipForRadius(x,y,z,radius) floats=floats and math.type(x)=='float' and math.type(y)=='float' and math.type(z)=='float' and math.type(radius)=='float' blipCount=blipCount+1 activeBlips[blipCount]={radius=radius} return blipCount end
+function AddBlipForCoord() blipCount=blipCount+1 activeBlips[blipCount]={} return blipCount end
+function SetBlipSprite() end
+function SetBlipScale() end
+function BeginTextCommandSetBlipName() end
+local blipLabel
+function AddTextComponentSubstringPlayerName(text) blipLabel=text end
+function EndTextCommandSetBlipName(handle) activeBlips[handle].name=blipLabel end
 function RemoveBlip(b) removed=removed+1 activeBlips[b]=nil end
 function SetBlipColour(b,colour) activeBlips[b].colour=colour end
 function SetBlipDisplay(b,display) activeBlips[b].display=display end
@@ -70,7 +85,7 @@ local function clone(p)
     local result={} for k,v in pairs(p) do result[k]=clone(v) end return result
 end
 json={encode=clone,decode=clone}
-SeatingClient={canStart=function() return true end,notify=function() end,drawText=function() end,
+SeatingClient={canStart=function() return true end,notify=function() end,drawText=function(_,text) drawnLabels[#drawnLabels+1]=text end,
     busy=function() return SeatingClient.circleManaging end}
 lib={
     registerContext=function(c) contexts[c.id]=c end,showContext=function() end,hideContext=function() end,closeInputDialog=function() end,
@@ -114,8 +129,7 @@ function runCircleSpecs()
     local cleanupWorker=coroutine.create(tasks[#tasks])
     local function sweep() local ok,err=coroutine.resume(cleanupWorker) assert(ok,err) end
     events[prefix..'state'](points,0)
-    assert(blipCount==1 and activeBlips[1].display==4,'active circle explicitly displays map radius')
-    assert(floats,'integer saved values are converted to native float arguments')
+    assert(next(activeBlips)==nil,'ordinary players do not see starter area boundaries')
     events.populationPedCreating(0,0,10)
     assert(cancelled==0,'starter does not suppress NPC creation')
     local _,zone=next(zones)
@@ -165,6 +179,7 @@ function runCircleSpecs()
     edit=contexts.omnite_circle_edit
     assert(edit.options[1].title=='サークルの設定','new circle has settings')
     assert(activeBlips[blipCount].colour==5 and activeBlips[blipCount].radius==50,'unsaved circle has yellow map preview')
+    assert(floats,'integer saved values are converted to native float arguments')
     input={'New circle',75,'Return in {seconds}',5,true}
     edit.options[1].onSelect()
     assert(activeBlips[blipCount].radius==75,'range changes refresh map preview')
@@ -244,6 +259,41 @@ function runCircleSpecs()
     assert(not deleted[60],'other bucket does not delete')
     events[prefix..'state'](points,0) points['2'].tier='low' sweep()
     assert(not deleted[60],'switching high to low immediately stops deletion')
+    isAdmin=false
+    SeatingClient.openCircles()
+    assert(not SeatingClient.circleManaging and next(activeBlips)==nil,'non-admin cannot enable area visualization')
+    isAdmin=true
+    SeatingClient.openCircles()
+    assert(contexts.omnite_circle_list.options[3].title=='エリア可視化モード：OFF')
+    contexts.omnite_circle_list.options[3].onSelect()
+    assert(contexts.omnite_circle_list.options[3].title=='エリア可視化モード：ON')
+    local count=0
+    for _,blip in pairs(activeBlips) do
+        count=count+1
+        assert(blip.colour==5 and blip.display==4,'low area has local yellow map visualization')
+        if blip.name then assert(blip.name:find('人除け') and blip.name:find('低級')) end
+    end
+    assert(count==2,'visualization adds one named marker and one radius per area')
+    contexts.omnite_circle_list.onExit()
+    local linesBefore=drawnLines
+    pressKey(0)
+    assert(drawnLines==linesBefore+64 and drawnLabels[#drawnLabels]:find('人除け'),'mode remains visible after closing menu')
+    points['2'].tier='high' events[prefix..'state'](points,0)
+    for _,blip in pairs(activeBlips) do assert(blip.colour==1,'saved tier changes refresh visualization') end
+    points['2'].enabled=false events[prefix..'state'](points,0)
+    for _,blip in pairs(activeBlips) do assert(blip.colour==40,'disabled areas remain visible in grey') end
+    events[prefix..'state']({},1)
+    assert(next(activeBlips)==nil,'bucket change clears visualization from previous instance')
+    events[prefix..'state'](points,0)
+    SeatingClient.openCircles() contexts.omnite_circle_list.options[3].onSelect()
+    assert(next(activeBlips)==nil,'switching mode off removes every visualization blip')
+    assert(#lastAreaLabels==0,'switching mode off clears Japanese NUI labels')
+    contexts.omnite_circle_list.options[3].onSelect()
+    contexts.omnite_circle_list.onExit()
+    events['QBCore:Client:OnPlayerUnload']()
+    assert(next(activeBlips)==nil,'logout removes private visualization')
+    events['QBCore:Client:OnPlayerLoaded']()
+    assert(next(activeBlips)==nil,'visualization defaults to off after login')
     events.onResourceStop('ptech_omnite_toolbox')
     assert(not SeatingClient.circleManaging,'resource stop releases menu state')
     assert(next(zones)==nil,'resource stop removes target zones')

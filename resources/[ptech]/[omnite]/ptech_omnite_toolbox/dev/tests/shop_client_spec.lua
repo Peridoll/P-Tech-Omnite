@@ -1,4 +1,5 @@
 local contexts,dialogs,notifications={},{},{}
+local isAdmin=true
 local targetThread,targetEntries,opened
 local playerJob={name="diner",isboss=false}
 local vaultSaved
@@ -14,7 +15,7 @@ local shops={shop1=point}
 SeatingClient={}
 json={encode=tostring}
 lib={callback={await=function(action,_,input,detail)
-    if action=='ptech_omnite_shops:list' then return {ok=true,shops=shops,manager=true,jobs=jobs} end
+    if action=='ptech_omnite_shops:list' then return {ok=true,shops=shops,manager=isAdmin,jobs=jobs} end
     if action=='ptech_omnite_shops:products' then return {ok=true,products={product},revision=point.revision} end
     if action=='ptech_omnite_shops:open' then return {ok=true,shop='test_shop'} end
     if action=='ptech_omnite_shops:inventory' then return {ok=true,inventory='test_'..detail} end
@@ -73,7 +74,7 @@ function runShopClientSpecs()
     assert(#dialogs==previousDialogs,'unrestricted shop requires selecting purchase jobs first')
     assert(notifications[#notifications]:find('購入JOB制限',1,true),'missing jobs produce guidance')
     assert(coroutine.resume(targetThread)) assert(coroutine.resume(targetThread))
-    assert(#targetEntries==3,'target has purchase, stock and boss proceeds actions')
+    assert(#targetEntries==4,'target includes product settings alongside purchase, stock and proceeds')
     targetEntries[1].onSelect()
     assert(opened.kind=='shop' and opened.data.type=='test_shop','target opens purchase inventory directly')
     assert(not contexts.omnite_shop_access,'target no longer opens a management menu')
@@ -86,6 +87,17 @@ function runShopClientSpecs()
     playerJob.isboss=true
     assert(targetEntries[3].canInteract(),'registered stock boss retains proceeds access')
     assert(targetEntries[3].label=='金庫を開く','vault target is explicitly named')
+    isAdmin=false SeatingClient.openShops()
+    assert(targetEntries[4].canInteract(),'registered stock boss may configure products without admin permission')
+    targetEntries[4].onSelect()
+    option('omnite_shop_products','Water').onSelect()
+    assert(productSaved.enabled and productSaved.price==25000,'boss product dialog submits availability and price')
+    playerJob.isboss=false
+    assert(not targetEntries[4].canInteract(),'ordinary employee cannot configure products')
+    playerJob={name='police',isboss=true}
+    assert(not targetEntries[4].canInteract(),'boss of purchase-only job cannot configure this shop')
+    playerJob={name='diner',isboss=true}
+    isAdmin=true SeatingClient.openShops()
     option('omnite_shop_edit','金庫を開く権限を設定').onSelect()
     assert(vaultSaved.jobs[1]=='police' and vaultSaved.grades.police==2 and not vaultSaved.bossOnly,'toolbox saves custom vault jobs and grades')
     assert(not targetEntries[3].canInteract(),'old stock boss excluded by custom vault ACL')

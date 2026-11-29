@@ -13,6 +13,14 @@ async function test(){
         values:{right:0,forward:0,height:0,heading:90,style:1},styles:['標準','背筋を伸ばす','ゆったり']};
     const send=data=>w.dispatchEvent(new w.MessageEvent('message',{data}));
     const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const japaneseLabel='病院周辺 / 人除けサークル・高級エリア / 有効';
+    send({action:'areaLabels',labels:[{x:0.25,y:0.75,text:japaneseLabel}]});
+    assert.equal(d.querySelector('.area-label').textContent,japaneseLabel,'Japanese area name reaches browser unchanged');
+    assert.equal(d.querySelector('.area-label').style.left,'25%');
+    send({action:'areaLabels',labels:[{x:0.5,y:0.5,text:'<img src=x onerror=alert(1)>'}]});
+    assert.equal(d.querySelector('#area-labels img'),null,'area names are plain text, never markup');
+    send({action:'areaLabels',labels:[]});
+    assert.equal(d.querySelectorAll('.area-label').length,0,'turning mode off clears labels');
     const input=(id,value)=>{const el=d.getElementById(id);el.value=String(value);el.dispatchEvent(new w.Event('input'));};
     send(state);
     assert.equal(d.querySelectorAll('.numeric-input').length,5,'every slider has direct numeric input');

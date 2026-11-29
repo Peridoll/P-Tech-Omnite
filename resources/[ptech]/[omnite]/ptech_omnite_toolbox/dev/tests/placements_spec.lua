@@ -30,12 +30,11 @@ local function query(sql,args)
     if sql:find('SELECT %* FROM') then
         local result={} for id,row in pairs(rows) do result[#result+1]={id=id,payload=row.payload,revision=row.revision} end return result
     end
-    if sql:find('INSERT INTO ptech_omnite_atms',1,true) or sql:find('INSERT INTO ptech_omnite_request_boards',1,true) or sql:find('INSERT INTO ptech_omnite_map_blips',1,true) then
+    if sql:find('INSERT INTO ptech_omnite_atms',1,true) or sql:find('INSERT INTO ptech_omnite_map_blips',1,true) then
         local tombstone=sql:find("'false'",1,true)
         rows[args[1]]={payload=tombstone and 'false' or args[2],revision=tombstone and args[2] or args[3] or 1}
         return 1
     end
-    if sql:find('SELECT id, board_id',1,true) then return {} end
     return {}
 end
 function runMapBlipSpecs()
@@ -89,42 +88,4 @@ function runATMSpecs()
     assert(save(1,changed).ok and list(1).points[id].revision==2)
     assert(not delete(1,id,1).ok)
     assert(delete(1,id,2).ok and next(list(1).points)==nil)
-end
-function runBoardSpecs()
-    local list,save,delete=callbacks['ptech_omnite_requests:boards:list'],callbacks['ptech_omnite_requests:boards:save'],callbacks['ptech_omnite_requests:boards:delete']
-    local input={label='General board',type='general',permissions={view={public=true},post={citizenids={'person'}},accept={jobs={ambulance={minGrade=1,onDuty=true}}},deliver={public=true},manage={jobs={ambulance=2}}}}
-    admin=false assert(not save(1,input).ok) admin=true tool=false assert(not save(1,input).ok) tool=true
-    input.permissions.manage.jobs.ambulance=-1 assert(not save(1,input).ok) input.permissions.manage.jobs.ambulance=2
-    dbFailure=true assert(not save(1,input).ok) dbFailure=false assert(save(1,input).ok)
-    local p=list(1,true).boards[1] assert(p and p.maxAcceptances==1 and p.permissions.accept.jobs.ambulance.onDuty)
-    bucket=1 assert(#list(1).boards==0 and not delete(1,p.id,1).ok) bucket=0
-    input.id,input.revision=p.id,0 assert(not save(1,input).ok)
-    input.revision=1 input.label='Updated' assert(save(1,input).ok)
-    savedBoard=list(1).boards[1] assert(savedBoard.revision==2)
-    input.id,input.revision=nil,nil assert(save(1,input).ok)
-    for _,board in ipairs(list(1).boards) do if board.id~=savedBoard.id then deletedBoardId=board.id end end
-    assert(delete(1,deletedBoardId,1).ok)
-    local copy=PTechRequests.ToLua(list(1).boards) assert(load('return '..copy),'export is valid Lua')
-end
-function runRequestSpecs()
-    local prefix='ptech_omnite_requests:'
-    local p=savedBoard
-    -- 勤務必須の受注条件を満たさない場合は拒否します。
-    assert(not callbacks[prefix..'acceptRequest'](1,p.id,1).ok)
-    p.permissions.accept.jobs.ambulance.onDuty=false
-    local acceptedCount,insertCount=0,0
-    MySQL.update={await=function(sql)
-        assert(sql:find('accepted_count = 0',1,true),'server enforces a single assignee')
-        if acceptedCount>0 then return 0 end acceptedCount=1 return 1
-    end}
-    MySQL.insert.await=function(sql,args)
-        insertCount=insertCount+1
-        if sql:find('created_name',1,true) then assert(args[9]==1,'forged multi-assignee payload is ignored') end
-        return 1
-    end
-    assert(callbacks[prefix..'acceptRequest'](1,p.id,1).ok)
-    assert(not callbacks[prefix..'acceptRequest'](1,p.id,1).ok and insertCount==1,'second assignee is refused')
-    assert(not callbacks[prefix..'acceptRequest'](1,p.id,0/0).ok)
-    bucket=1 assert(not callbacks[prefix..'getBoard'](1,p.id).ok) bucket=0
-    assert(callbacks[prefix..'createRequest'](1,p.id,{title='Test',mode='accepted',maxAcceptances=99}).ok)
 end

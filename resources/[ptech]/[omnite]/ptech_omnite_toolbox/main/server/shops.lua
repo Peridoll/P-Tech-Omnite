@@ -15,6 +15,12 @@ local function matchesJob(names,legacy,name)
     if names then for _,entry in ipairs(names) do if entry==name then return true end end return false end
     return legacy==name
 end
+local function productManager(src,p)
+    if not ready or not p then return false end
+    if manager(src) then return true end
+    local job=role(src)
+    return job and job.isboss==true and matchesJob(p.stockJobs,p.stockJob,job.name) and near(src,p) or false
+end
 local function allowed(src,p,mode)
     if not ready or not p or not near(src,p) then return false end
     local job=role(src)
@@ -176,7 +182,7 @@ lib.callback.register(prefix..'inventory',function(src,id,kind)
     return {ok=true,inventory=kind=='stock' and stock(id) or sales(id)}
 end)
 lib.callback.register(prefix..'products',function(src,id)
-    if not manager(src) or not shops[id] then return fail('管理者のみ操作できます。') end
+    if not productManager(src,shops[id]) then return fail('管理者、またはショップ付近にいる在庫管理JOBの店長のみ操作できます。') end
     local list={}
     for _,item in pairs(contents(stock(id))) do
         local setting=shops[id].products[sku(item)] or {}
@@ -187,9 +193,9 @@ lib.callback.register(prefix..'products',function(src,id)
     return {ok=true,products=list,revision=shops[id].revision}
 end)
 lib.callback.register(prefix..'product',function(src,id,input)
-    if not manager(src) then return fail('管理者のみ操作できます。') end
     return locked(id,function()
         local p=shops[id]
+        if not productManager(src,p) then return fail('管理者、またはショップ付近にいる在庫管理JOBの店長のみ操作できます。') end
         if not p or type(input)~='table' or input.revision~=p.revision then return fail('画面を開き直してください。') end
         local item=inv:GetSlot(stock(id),input.slot)
         if not item or sku(item)~=input.key or type(input.enabled)~='boolean' or not finite(input.price,0,100000000) or input.price%1~=0 then return fail('商品・価格が不正です。') end
@@ -249,6 +255,13 @@ local buyHook=inv:registerHook('buyItem',function(payload)
     local p=offer and shops[offer.id]
     local line=offer and payload.fromSlot and offer.slots[payload.fromSlot.slot]
     if not p or not line or pending[payload.source] or locks[p.id] or not allowed(payload.source,p) then return false end
+    if (Config.BossOnlySupplyItems or {})[payload.itemName] then
+        local job=role(payload.source)
+        if not job or job.isboss~=true then
+            TriggerClientEvent('ox_lib:notify',payload.source,{type='error',description='飲食素材の現金仕入れは店長のみ利用できます。'})
+            return false
+        end
+    end
     local item=inv:GetSlot(stock(p.id),line.stockSlot)
     local setting=item and p.products[sku(item)]
     if not item or payload.itemName~=item.name or sku(item)~=line.key

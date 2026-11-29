@@ -19,6 +19,7 @@ function Wait() coroutine.yield() end
 function GetCurrentResourceName() return 'ptech_omnite_delivery' end
 local failAdd=false
 local failRefund, failComplete, duringRefund = false,false,nil
+local failBeginPay=false
 exports={qbx_core={GetPlayer=function(_,src) return players[src] end},ox_inventory={
     GetItemCount=function(_,src,item) if item=='pomnite_toolbox' then return 1 end return items[src][item] or 0 end,
     Items=function(_,name) return name and {label=name} or {pomnite_food_supply={label='Food'}} end,
@@ -59,7 +60,10 @@ function F.refund(m)
     local r=runs[m.token]
     if r and r.status=='active' then accounts[m.shop].vault=accounts[m.shop].vault+r.reward r.status='refunded' end
 end
-function F.beginPay(m) local r=runs[m.token] if r.status~='active' then return false end r.status='paying' return true end
+function F.beginPay(m)
+    if failBeginPay then error('temporary begin payment DB failure') end
+    local r=runs[m.token] if r.status~='active' then return false end r.status='paying' return true
+end
 function F.payFailed(m) runs[m.token].status='active' end
 function F.complete(m)
     if failComplete then error('temporary settlement DB failure') end
@@ -144,6 +148,19 @@ function runSpecs()
     positions[2].x=10 assert(invoke(2,'work','pickup','destination').ok)
     positions[2].x=0
     local beforeMoney,beforePoints=items[2].money,accounts.a.points
+    failBeginPay=true
+    assert(not invoke(2,'work','deliver','a').ok)
+    assert(items[2][sixth.token]==1 and items[2].money==beforeMoney and accounts.a.points==beforePoints,
+        'payment DB failure preserves the delivery box, cash and points')
+    failBeginPay=false
+    runs[sixth.token].status='review'
+    assert(not invoke(2,'work','deliver','a').ok and items[2][sixth.token]==1,
+        'rejected payment transition also keeps the delivery box')
+    runs[sixth.token].status='active'
+    items[2][sixth.token]=0
+    assert(not invoke(2,'work','deliver','a').ok and runs[sixth.token].status=='active',
+        'missing box resets payment reservation without awarding cash')
+    items[2][sixth.token]=1
     failComplete=true
     assert(not invoke(2,'work','deliver','a').ok)
     assert(items[2].money==beforeMoney+sixth.reward and accounts.a.points==beforePoints,'failed DB finalization preserves one cash payout')

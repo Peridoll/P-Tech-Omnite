@@ -9,6 +9,13 @@ local point={id='a',name='NPC shop',model='shop_model',finite=true,coords={x=10,
 local list={a=point}
 local modelFail,createFail,targetFail=false,false,false
 local loadingHook,listHook
+local modelMinimum=-1.0
+local floorLoaded=true
+local floorZ=30.0
+function GetModelDimensions() return {z=modelMinimum},{z=1} end
+function RequestCollisionAtCoord() end
+function StartShapeTestRay() return 1 end
+function GetShapeTestResult() return 2,floorLoaded,{z=floorZ},{z=1.0} end
 local function clone(t) local r={} for k,v in pairs(t) do r[k]=type(v)=='table' and clone(v) or v end return r end
 SeatingClient={}
 json={encode=tostring}
@@ -27,7 +34,7 @@ end}
 exports={ox_target={
     addLocalEntity=function(_,ped,options)
         if targetFail then error('test target failure') end
-        assert(live[ped] and #options==3)
+        assert(live[ped] and #options==4)
         targets[ped]=options
     end,
     removeLocalEntity=function(_,ped)
@@ -113,6 +120,20 @@ function runShopLifecycleSpecs()
     local _,modern=next(live)
     assert(modern.z==31,'new origin coordinate does not gain a legacy offset')
     frame() frame() assert(modern.z==31,'repeated checks do not accumulate height adjustments')
+    sync({}) modelMinimum=-0.25
+    sync({a=changed}) frame()
+    local animal=next(live)
+    assert(live[animal].z==30.25,'short animal model rests its bottom on the same floor')
+    live[animal].z=31 frame()
+    assert(live[animal].z==30.25,'position watchdog preserves animal floor correction')
+    sync({}) floorLoaded=false sync({a=changed}) frame()
+    local waiting=next(live)
+    assert(live[waiting].z==31,'missing floor collision preserves saved origin temporarily')
+    floorLoaded=true frame() frame()
+    assert(live[waiting].z==30.25,'collision retry grounds the animal without recreation')
+    sync({}) floorZ=20 sync({a=changed}) frame()
+    assert(live[next(live)].z==31,'floor on a distant lower storey is not selected')
+    floorZ=30 modelMinimum=-1.0 sync({}) sync({a=changed}) frame()
     local before=created
     sync({a=changed})
     listHook=function() sync({}) end

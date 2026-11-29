@@ -2,11 +2,13 @@ local events,contexts,tasks={},{},{}
 local zones={}
 local nextZone=0
 local opened,saved,checked
+local rejectOpen,throwOpen=false,false
+local notifications={}
 local role={name='ambulance',grade={level=1}}
 local point={id='one',name='EMS Locker',job='ambulance',minGrade=2,slots=100,maxWeight=500000,enabled=true,coords={x=1,y=2,z=10},revision=1}
 local points={one=point}
 SeatingClient={}
-lib={notify=function() end,registerContext=function(c) contexts[c.id]=c end,showContext=function() end,
+lib={notify=function(message) notifications[#notifications+1]=message.description end,registerContext=function(c) contexts[c.id]=c end,showContext=function() end,
     inputDialog=function() return {'Shared items','ambulance',0,100,500,true,true} end,
     callback={await=function(name,_,...)
         local args={...}
@@ -17,7 +19,11 @@ lib={notify=function() end,registerContext=function(c) contexts[c.id]=c end,show
 exports={qbx_core={GetPlayerData=function() return {job=role} end},ox_target={
     addBoxZone=function(_,zone) nextZone=nextZone+1 zones[nextZone]=zone return nextZone end,
     removeZone=function(_,id) zones[id]=nil end,
-},ox_inventory={openInventory=function(_,kind,id) opened={kind=kind,id=id} end}}
+},ox_inventory={openInventory=function(_,kind,id)
+    if throwOpen then error('test ox open failure') end
+    if rejectOpen then return false end
+    opened={kind=kind,id=id} return true
+end}}
 function vec3(x,y,z) return {x=x,y=y,z=z} end
 function RegisterNetEvent(name,fn) events[name]=fn end
 function AddEventHandler(name,fn) events[name]=fn end
@@ -31,6 +37,12 @@ function runJobStashSpecs()
     assert(not zone.options[1].canInteract(),'below grade hides interaction') role.grade.level=2
     assert(zone.options[1].canInteract())
     zone.options[1].onSelect() assert(opened.kind=='stash' and opened.id=='shared_id')
+    rejectOpen=true zone.options[1].onSelect()
+    assert(notifications[#notifications]:find('ox_inventory'),'inventory rejection gives a visible diagnostic')
+    rejectOpen=false throwOpen=true
+    assert(pcall(zone.options[1].onSelect),'inventory export failure is caught')
+    assert(notifications[#notifications]:find('F8'),'export failure points to diagnostic log')
+    throwOpen=false
     role.name='police' assert(not zone.options[1].canInteract())
     events['QBCore:Client:OnJobUpdate']() assert(checked=='ptech_omnite_toolbox:jobstash:checkAccess') role.name='ambulance'
     events['ptech_omnite_toolbox:jobstash:state'](points)

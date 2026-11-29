@@ -1,3 +1,20 @@
+// 現地のエリア名は、GTAの欧文フォントを経由せず日本語フォントで描画します。
+const areaLabelLayer = document.getElementById('area-labels');
+window.addEventListener('message', ({ data }) => {
+    if (data?.action !== 'areaLabels') return;
+    const labels = Array.isArray(data.labels) ? data.labels : [];
+    areaLabelLayer.replaceChildren(...labels.filter(label =>
+        Number.isFinite(label.x) && Number.isFinite(label.y) && typeof label.text === 'string'
+    ).map(label => {
+        const node = document.createElement('div');
+        node.className = 'area-label';
+        node.textContent = label.text;
+        node.style.left = `${label.x * 100}%`;
+        node.style.top = `${label.y * 100}%`;
+        return node;
+    }));
+});
+
 const panel = document.getElementById('copy-panel');
 const textArea = document.getElementById('config-line');
 const status = document.getElementById('status');

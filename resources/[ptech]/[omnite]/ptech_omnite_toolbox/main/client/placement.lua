@@ -461,10 +461,6 @@ local function openTool()
                 print('[Omnite ATM] Open manager failed: '..tostring(err))
             end
         end}
-        options[#options+1]={title='依頼ボード管理',icon='clipboard-list',onSelect=function()
-            if GetResourceState('ptech_omnite_requests')~='started' then C.notify('ptech_omnite_requestsを起動してください。') return end
-            exports.ptech_omnite_requests:openManager()
-        end}
         options[#options+1]={title='マップブリップ管理',icon='map-pin',onSelect=function()
             if type(C.openMapBlips)~='function' then C.notify('マップブリップ管理が読み込まれていません。Toolboxの全ファイルを反映してリソースを再起動してください。') return end
             C.openMapBlips()
